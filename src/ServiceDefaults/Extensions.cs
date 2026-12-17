@@ -22,7 +22,7 @@ public static class Extensions
     /// <summary>Readiness endpoint path.</summary>
     public const string ReadinessPath = "/health/ready";
 
-    /// <summary>Health check tag for readiness checks (database, broker).</summary>
+    /// <summary>Health check tag for readiness checks.</summary>
     public const string ReadyTag = "ready";
 
     /// <summary>Adds OpenTelemetry, default health checks, service discovery and a standard resilience pipeline on HttpClients.</summary>
@@ -72,7 +72,7 @@ public static class Extensions
         return builder;
     }
 
-    /// <summary>Maps <c>/health/live</c> (process up) and <c>/health/ready</c> (database and broker reachable).</summary>
+    /// <summary>Maps <c>/health/live</c> (process up) and <c>/health/ready</c> (database reachable; a lost broker only degrades it).</summary>
     public static WebApplication MapDefaultEndpoints(this WebApplication app)
     {
         app.MapHealthChecks(LivenessPath, new HealthCheckOptions { Predicate = r => r.Tags.Contains("live") }).AllowAnonymous();

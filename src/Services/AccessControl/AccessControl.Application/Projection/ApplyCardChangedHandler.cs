@@ -1,5 +1,4 @@
 using AccessHub.AccessControl.Application.Abstractions;
-using AccessHub.AccessControl.Domain.AccessLists;
 using AccessHub.AccessControl.Domain.ReadModel;
 using AccessHub.BuildingBlocks.Application;
 using AccessHub.BuildingBlocks.Domain;
@@ -35,7 +34,7 @@ public sealed class ApplyCardChangedHandler(IProjectionStore store, SiteListReco
         var holder = await store.FindCardholderAsync(cardholderId, cancellationToken);
         var groups = holder is null ? new Dictionary<Guid, AccessGroupState>() : await store.GetGroupsAsync(holder.AccessGroupIds.ToList(), cancellationToken);
         var sites = groups.Values.SelectMany(g => g.SiteIds).ToHashSet();
-        await reconciler.ReconcileAsync([new ReconcileTarget(AccessListEntryKind.Card, cardId, sites)], occurredAt, cancellationToken);
+        await reconciler.ReconcileCardsAsync([card], sites, occurredAt, cancellationToken);
         return Result.Success();
     }
 }

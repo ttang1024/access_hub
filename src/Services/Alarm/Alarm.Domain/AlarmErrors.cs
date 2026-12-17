@@ -13,5 +13,8 @@ public static class AlarmErrors
 
     public static Error NoteRequired => Error.Validation("Alarm.NoteRequired", $"Closing an alarm requires a note of at most {MaxNoteLength} characters.");
 
+    public static Error InvalidStateFilter =>
+        Error.Validation(new Dictionary<string, string[]> { ["state"] = [$"state must be one of: {string.Join(", ", AlarmStatus.Filters)}."] });
+
     public static bool IsValidNote(string? note) => !string.IsNullOrWhiteSpace(note) && note.Length <= MaxNoteLength;
 }

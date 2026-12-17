@@ -3,7 +3,7 @@ using AccessHub.BuildingBlocks.Domain;
 namespace AccessHub.Cardholder.Domain.AccessGroups;
 
 /// <summary>A weekly schedule: one or more non-overlapping windows.</summary>
-public sealed record Schedule : IValueObject
+public sealed record Schedule
 {
     public const int MaxWindows = 28;
 

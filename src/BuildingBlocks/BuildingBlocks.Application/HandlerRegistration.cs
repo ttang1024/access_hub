@@ -11,7 +11,6 @@ public static class HandlerRegistration
     {
         [typeof(ICommandHandler<>)] = typeof(ValidatingCommandHandler<>),
         [typeof(ICommandHandler<,>)] = typeof(ValidatingCommandHandler<,>),
-        [typeof(IQueryHandler<,>)] = typeof(ValidatingQueryHandler<,>),
     };
 
     /// <summary>

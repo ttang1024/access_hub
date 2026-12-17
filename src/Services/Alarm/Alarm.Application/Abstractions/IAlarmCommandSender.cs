@@ -5,7 +5,7 @@ namespace AccessHub.Alarm.Application.Abstractions;
 /// <summary>Sends a lifecycle command to the alarm saga and waits for its verdict.</summary>
 public interface IAlarmCommandSender
 {
-    Task<(AlarmCommandAccepted? Accepted, AlarmCommandRejected? Rejected)> AcknowledgeAsync(AcknowledgeAlarm command, CancellationToken cancellationToken);
-
-    Task<(AlarmCommandAccepted? Accepted, AlarmCommandRejected? Rejected)> CloseAsync(CloseAlarm command, CancellationToken cancellationToken);
+    /// <summary>Returns null when the saga accepted the command, otherwise why it was rejected.</summary>
+    Task<AlarmCommandRejected?> SendAsync<T>(T command, CancellationToken cancellationToken)
+        where T : class;
 }

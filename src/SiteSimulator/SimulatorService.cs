@@ -80,8 +80,6 @@ public sealed partial class SimulatorService(
         http.DefaultRequestHeaders.Add(SiteIdentity.SiteIdHeader, site.SiteId.ToString());
         http.DefaultRequestHeaders.Add(SiteIdentity.ApiKeyHeader, site.ApiKey);
         return new SiteController(
-            site,
-            store,
             holder,
             new AccessListSyncWorker(site, client, store, holder, connectivity, clock, loggerFactory.CreateLogger<AccessListSyncWorker>()),
             new EventUploader(site, http, store, clock, loggerFactory.CreateLogger<EventUploader>(), o.UploadBatchSize),

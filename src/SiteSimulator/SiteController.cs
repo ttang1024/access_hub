@@ -1,19 +1,12 @@
 using AccessHub.SiteSimulator.Simulation;
-using AccessHub.SiteSimulator.Storage;
 using AccessHub.SiteSimulator.Sync;
 using AccessHub.SiteSimulator.Uploading;
 
 namespace AccessHub.SiteSimulator;
 
 /// <summary>One site controller: keeps its list in sync, decides every swipe locally, buffers and uploads events.</summary>
-public sealed class SiteController(SiteIdentity site, SiteStore store, AccessListHolder holder, AccessListSyncWorker sync, EventUploader uploader, SwipeGenerator swipes)
+public sealed class SiteController(AccessListHolder holder, AccessListSyncWorker sync, EventUploader uploader, SwipeGenerator swipes)
 {
-    public SiteIdentity Site => site;
-
-    public SiteStore Store => store;
-
-    public AccessListHolder AccessList => holder;
-
     public Task RunAsync(TimeSpan swipeInterval, CancellationToken stoppingToken) =>
         Task.WhenAll(sync.RunAsync(stoppingToken), uploader.RunAsync(stoppingToken), RunSwipesAsync(swipeInterval, stoppingToken));
 

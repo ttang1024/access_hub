@@ -19,13 +19,15 @@ For every effective change to a site's list, AccessControl appends one row to `s
 
 **No dirty computation.** Projections also take a transaction-scoped advisory lock and run at `READ COMMITTED`, so two events about the same cardholder never compute entries from each other's uncommitted state. `REPEATABLE READ` would not work here: its snapshot is taken before the lock is acquired, so the second transaction would read stale rows.
 
+**Set-based projection.** Because projections run one at a time, a slow one delays every revocation behind it. Reconciling therefore uses a fixed number of queries however many cards are affected. Reconciling card by card took 122 s for a 2,000-member group gaining a site; in sets it takes about 2 s. An integration test holds it under the 5-second revocation budget.
+
 ### gRPC `AccessListSync`
 
 - `GetSnapshot` streams `site_entries` in chunks from one `REPEATABLE READ` snapshot. The last chunk carries the sequence it reflects.
-- `StreamChanges(from)` subscribes to the replica's in-process feed first, then sends the backlog from the log, then live changes. Subscribing first means nothing can fall between backlog and live; duplicates are skipped and any hole is filled from the log. The client sees every sequence exactly once, in order.
+- `StreamChanges(from)` subscribes to the replica's in-process feed first, then sends the backlog, then live changes. Every change is read from the log; the feed only announces the site's latest sequence. Subscribing first means nothing can fall between backlog and live, and a slow client holds one number in memory, never a backlog. The client sees every sequence exactly once, in order.
 - A heartbeat goes out every 15 seconds.
 - A `from` older than the retained log, or ahead of it (a site restored from a newer state than the cloud), fails with `FAILED_PRECONDITION` and the site takes a new snapshot.
-- Fan-out is one poller per replica, reading new rows every 500 ms for the sites it streams to. There is no cross-replica messaging.
+- Fan-out is one poller per replica, reading the latest sequence of the sites it streams to every 500 ms and waking the streams that are behind. There is no cross-replica messaging.
 - Changes are retained for 7 days, measured from `recorded_at` (append time), so a late-arriving old event is not pruned the moment it is appended.
 
 ### Site side

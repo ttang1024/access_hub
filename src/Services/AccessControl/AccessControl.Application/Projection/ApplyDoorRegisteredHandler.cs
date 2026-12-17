@@ -24,7 +24,8 @@ public sealed class ApplyDoorRegisteredHandler(IProjectionStore store, SiteListR
             return Result.Success();
         }
 
-        await reconciler.ReconcileAsync([new ReconcileTarget(AccessListEntryKind.Door, e.DoorId, [e.SiteId])], e.OccurredAt, cancellationToken);
+        await reconciler.ReconcileAsync(
+            AccessListEntryKind.Door, [e.DoorId], [e.SiteId], (_, siteId) => SiteEntryCalculator.ForDoor(door, siteId), e.OccurredAt, cancellationToken);
         return Result.Success();
     }
 }

@@ -21,8 +21,8 @@ internal static class DoorsEndpoints
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
-        group.MapGet("/", async (Guid siteId, int? page, int? pageSize, IQueryHandler<ListDoorsQuery, PagedResult<DoorDto>> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new ListDoorsQuery(siteId, page ?? 1, pageSize ?? 20), ct)).Match(Results.Ok))
+        group.MapGet("/", (Guid siteId, int? page, int? pageSize, ICardholderReadModel readModel, CancellationToken ct) =>
+                ResultHttpExtensions.PageAsync(page, pageSize, p => readModel.ListDoorsAsync(siteId, p, ct)))
             .RequireAuthorization(AuthConstants.Policies.Viewer)
             .WithSummary("List a site's doors")
             .Produces<PagedResult<DoorDto>>();

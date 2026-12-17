@@ -9,7 +9,7 @@ public sealed class AcknowledgeAlarmHandler(IAlarmCommandSender sender, ICurrent
 {
     public async Task<Result> HandleAsync(AcknowledgeAlarmCommand command, CancellationToken cancellationToken)
     {
-        var (_, rejected) = await sender.AcknowledgeAsync(new AcknowledgeAlarm(command.AlarmId, user.UserId), cancellationToken);
+        var rejected = await sender.SendAsync(new AcknowledgeAlarm(command.AlarmId, user.UserId), cancellationToken);
         return rejected is null ? Result.Success() : AlarmCommandErrors.ToError(rejected, "acknowledged");
     }
 }

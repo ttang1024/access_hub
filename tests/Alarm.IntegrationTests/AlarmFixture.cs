@@ -27,9 +27,11 @@ public sealed class AlarmFixture : ServiceFixture<Program, AlarmDbContext>
         var connection = new HubConnectionBuilder()
             .WithUrl(new Uri(Factory.Server.BaseAddress, "/hubs/alarms"), o =>
             {
-                o.HttpMessageHandlerFactory = _ => Factory.Server.CreateHandler();
-                o.Transports = HttpTransportType.LongPolling;
-                o.AccessTokenProvider = () => Task.FromResult<string?>(TestJwt.Create($"test-{role}", role));
+                // As the dashboard connects: one WebSocket, no negotiation, the token in the query string.
+                o.Transports = HttpTransportType.WebSockets;
+                o.SkipNegotiation = true;
+                o.WebSocketFactory = async (context, ct) => await Factory.Server.CreateWebSocketClient()
+                    .ConnectAsync(new Uri($"{context.Uri}?access_token={TestJwt.Create($"test-{role}", role)}"), ct);
             })
             .Build();
         await connection.StartAsync();

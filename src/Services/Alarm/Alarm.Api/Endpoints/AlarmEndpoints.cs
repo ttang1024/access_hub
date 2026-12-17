@@ -1,7 +1,7 @@
 using AccessHub.Alarm.Application.Abstractions;
 using AccessHub.Alarm.Application.Features.Acknowledge;
 using AccessHub.Alarm.Application.Features.Close;
-using AccessHub.Alarm.Application.Features.Queries;
+using AccessHub.Alarm.Domain;
 using AccessHub.BuildingBlocks.Application;
 using AccessHub.BuildingBlocks.Infrastructure.Auth;
 using AccessHub.BuildingBlocks.Infrastructure.Web;
@@ -16,16 +16,21 @@ internal static class AlarmEndpoints
     {
         var group = app.MapGroup(Route).WithTags("Alarms");
 
-        group.MapGet("/", async (string? state, int? page, int? pageSize, IQueryHandler<ListAlarmsQuery, PagedResult<AlarmDto>> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new ListAlarmsQuery(state, page ?? 1, pageSize ?? 20), ct)).Match(Results.Ok))
+        group.MapGet("/", (string? state, int? page, int? pageSize, IAlarmReadModel readModel, CancellationToken ct) =>
+            {
+                var filter = AlarmStatus.Filters.FirstOrDefault(f => f.Equals(state, StringComparison.OrdinalIgnoreCase));
+                return state is not null && filter is null
+                    ? Task.FromResult(AlarmErrors.InvalidStateFilter.ToProblem())
+                    : ResultHttpExtensions.PageAsync(page, pageSize, p => readModel.ListAsync(filter, p, ct));
+            })
             .RequireAuthorization(AuthConstants.Policies.Viewer)
             .WithSummary("List alarms, newest first")
             .WithDescription("state: open (not closed), Raised, Acknowledged or Closed; omit for all.")
             .Produces<PagedResult<AlarmDto>>()
             .ProducesValidationProblem();
 
-        group.MapGet("/{alarmId:guid}", async (Guid alarmId, IQueryHandler<GetAlarmQuery, AlarmDto> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new GetAlarmQuery(alarmId), ct)).Match(Results.Ok))
+        group.MapGet("/{alarmId:guid}", async (Guid alarmId, IAlarmReadModel readModel, CancellationToken ct) =>
+                (await readModel.GetAsync(alarmId, ct)).OkOr(AlarmErrors.NotFound(alarmId)))
             .RequireAuthorization(AuthConstants.Policies.Viewer)
             .WithSummary("Get an alarm")
             .Produces<AlarmDto>()

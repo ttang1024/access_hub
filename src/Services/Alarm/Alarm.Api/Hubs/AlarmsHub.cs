@@ -9,6 +9,6 @@ namespace AccessHub.Alarm.Api.Hubs;
 public sealed class AlarmsHub : Hub
 {
     public const string Route = "/hubs/alarms";
-    public const string SiteEventMethod = "siteEvent";
+    public const string SiteEventsMethod = "siteEvents";
     public const string AlarmChangedMethod = "alarmChanged";
 }

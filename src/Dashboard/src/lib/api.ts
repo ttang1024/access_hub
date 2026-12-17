@@ -1,14 +1,5 @@
 import { config } from './config'
 
-export class ApiError extends Error {
-  readonly status: number
-
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
-}
-
 /** Calls the gateway with the operator's bearer token and surfaces ProblemDetails messages. */
 export async function apiFetch<T>(path: string, token: string | undefined, init?: RequestInit): Promise<T> {
   const response = await fetch(`${config.gatewayUrl}${path}`, {
@@ -27,7 +18,7 @@ export async function apiFetch<T>(path: string, token: string | undefined, init?
     } catch {
       // Not a ProblemDetails body; keep the status text.
     }
-    throw new ApiError(response.status, message)
+    throw new Error(message)
   }
   return response.status === 204 ? (undefined as T) : ((await response.json()) as T)
 }

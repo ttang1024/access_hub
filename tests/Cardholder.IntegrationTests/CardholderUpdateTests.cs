@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using AccessHub.BuildingBlocks.Infrastructure.Auth;
 using AccessHub.Contracts.IntegrationEvents.Cardholder;
+using Microsoft.EntityFrameworkCore;
 
 namespace AccessHub.Cardholder.IntegrationTests;
 
@@ -59,6 +60,23 @@ public sealed class CardholderUpdateTests(CardholderFixture fixture)
         page.GetProperty("totalCount").GetInt32().ShouldBe(3);
         page.GetProperty("items").GetArrayLength().ShouldBe(2);
     }
+
+    [Fact]
+    public async Task CreateThenUpdate_AuditsUnderOneEntityType()
+    {
+        var id = await _admin.CreateCardholderAsync();
+        (await _admin.PutAsJsonAsync($"/api/v1/cardholders/{id}", new { firstName = "A", lastName = "B", isActive = true }, Api.Json, TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+
+        var types = await fixture.WithDbAsync(db => db.AuditEntries.AsNoTracking().Where(a => a.EntityId == id.ToString()).Select(a => a.EntityType).ToListAsync());
+
+        types.ShouldBe(["Cardholder", "Cardholder"]);
+    }
+
+    [Theory]
+    [InlineData("/api/v1/cardholders?page=2147483647")]
+    [InlineData("/api/v1/sites?page=0")]
+    public async Task List_PageOutOfRange_Returns400(string url) =>
+        (await _admin.GetAsync(url, TestContext.Current.CancellationToken)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
 
     [Fact]
     public async Task ListCardholders_PageSizeAbove100_Returns400()

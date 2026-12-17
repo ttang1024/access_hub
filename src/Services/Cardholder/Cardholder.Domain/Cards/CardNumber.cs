@@ -3,7 +3,7 @@ using AccessHub.BuildingBlocks.Domain;
 namespace AccessHub.Cardholder.Domain.Cards;
 
 /// <summary>The number a reader sees: 4 to 32 characters, upper-case letters and digits.</summary>
-public sealed record CardNumber : IValueObject
+public sealed record CardNumber
 {
     public const int MinLength = 4;
     public const int MaxLength = 32;

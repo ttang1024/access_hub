@@ -4,6 +4,7 @@ using AccessHub.BuildingBlocks.Infrastructure.Web;
 using AccessHub.Cardholder.Application.Abstractions;
 using AccessHub.Cardholder.Application.Features.Cardholders;
 using AccessHub.Cardholder.Application.Features.Cards;
+using AccessHub.Cardholder.Domain.Cardholders;
 
 namespace AccessHub.Cardholder.Api.Endpoints;
 
@@ -33,14 +34,14 @@ internal static class CardholdersEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
-        group.MapGet("/", async (string? search, int? page, int? pageSize, IQueryHandler<ListCardholdersQuery, PagedResult<CardholderDto>> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new ListCardholdersQuery(search, page ?? 1, pageSize ?? 20), ct)).Match(Results.Ok))
+        group.MapGet("/", (string? search, int? page, int? pageSize, ICardholderReadModel readModel, CancellationToken ct) =>
+                ResultHttpExtensions.PageAsync(page, pageSize, p => readModel.ListCardholdersAsync(search, p, ct)))
             .RequireAuthorization(AuthConstants.Policies.Viewer)
             .WithSummary("List cardholders")
             .Produces<PagedResult<CardholderDto>>();
 
-        group.MapGet("/{cardholderId:guid}", async (Guid cardholderId, IQueryHandler<GetCardholderQuery, CardholderDto> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new GetCardholderQuery(cardholderId), ct)).Match(Results.Ok))
+        group.MapGet("/{cardholderId:guid}", async (Guid cardholderId, ICardholderReadModel readModel, CancellationToken ct) =>
+                (await readModel.GetCardholderAsync(cardholderId, ct)).OkOr(CardholderErrors.NotFound(new CardholderId(cardholderId))))
             .RequireAuthorization(AuthConstants.Policies.Viewer)
             .WithSummary("Get a cardholder")
             .Produces<CardholderDto>()
@@ -57,8 +58,8 @@ internal static class CardholdersEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
-        group.MapGet("/{cardholderId:guid}/cards", async (Guid cardholderId, int? page, int? pageSize, IQueryHandler<ListCardsQuery, PagedResult<CardDto>> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new ListCardsQuery(cardholderId, page ?? 1, pageSize ?? 20), ct)).Match(Results.Ok))
+        group.MapGet("/{cardholderId:guid}/cards", (Guid cardholderId, int? page, int? pageSize, ICardholderReadModel readModel, CancellationToken ct) =>
+                ResultHttpExtensions.PageAsync(page, pageSize, p => readModel.ListCardsAsync(cardholderId, p, ct)))
             .RequireAuthorization(AuthConstants.Policies.Viewer)
             .WithTags(ApiRoutes.Tags.Cards)
             .WithSummary("List a cardholder's cards")

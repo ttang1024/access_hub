@@ -20,8 +20,6 @@ builder.AddAccessHubAuthentication();
 builder.Services.AddAlarmApplication();
 builder.AddAlarmInfrastructure();
 builder.Services.AddScoped<IDashboardNotifier, SignalRDashboardNotifier>();
-builder.Services.AddOpenApi();
-builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 // Redis is used only as the SignalR backplane, so every replica can reach every connected dashboard.
 builder.Services.AddSignalR()
@@ -37,19 +35,12 @@ if (await app.ApplyMigrationsAsync<AlarmDbContext>(args))
     return;
 }
 
-app.UseExceptionHandler();
-app.UseStatusCodePages();
-app.UseAuthentication();
-app.UseAuthorization();
-
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi().AllowAnonymous();
-}
+app.UseAccessHubWebDefaults();
 
 app.MapDefaultEndpoints();
 app.MapAlarmEndpoints();
-app.MapHub<AlarmsHub>(AlarmsHub.Route);
+// Without this a connection outlives its token, so someone whose access was removed would keep receiving the feed.
+app.MapHub<AlarmsHub>(AlarmsHub.Route, o => o.CloseOnAuthenticationExpiration = true);
 
 await app.RunAsync();
 

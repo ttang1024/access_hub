@@ -16,7 +16,7 @@ public sealed class SiteChangeStreamerTests
     private readonly FakeFeed _feed = new();
 
     [Fact]
-    public async Task StreamAsync_LiveChangeAfterGap_FillsGapFromLogInOrder()
+    public async Task StreamAsync_AnnouncedChanges_AreReadFromLogInOrder()
     {
         _log.Add(1, 2, 3);
         var sent = new List<long>();
@@ -25,14 +25,14 @@ public sealed class SiteChangeStreamerTests
 
         _log.Add(4, 5);
         await _feed.WaitForSubscriberAsync();
-        _feed.Push(Change(5));
+        _feed.Announce(5);
 
         (await stream).IsSuccess.ShouldBeTrue();
         sent.ShouldBe([1L, 2, 3, 4, 5]);
     }
 
     [Fact]
-    public async Task StreamAsync_LiveChangeAlreadySentFromBacklog_IsSkipped()
+    public async Task StreamAsync_AnnouncementAlreadyCoveredByBacklog_SendsNothingTwice()
     {
         _log.Add(1, 2, 3);
         var sent = new List<long>();
@@ -40,10 +40,10 @@ public sealed class SiteChangeStreamerTests
         var stream = Streamer().StreamAsync(Site, 0, Collect(sent, stopAfter: 4, cts), cts.Token);
 
         await _feed.WaitForSubscriberAsync();
-        _feed.Push(Change(2));
-        _feed.Push(Change(3));
+        _feed.Announce(2);
+        _feed.Announce(3);
         _log.Add(4);
-        _feed.Push(Change(4));
+        _feed.Announce(4);
 
         await stream;
         sent.ShouldBe([1L, 2, 3, 4]);
@@ -59,7 +59,7 @@ public sealed class SiteChangeStreamerTests
         var stream = Streamer().StreamAsync(Site, 0, Collect(sent, stopAfter: 10, cts), cts.Token);
 
         await _feed.WaitForSubscriberAsync();
-        _feed.Push(Change(3));
+        _feed.Announce(3);
 
         var result = await stream;
         result.Error!.Code.ShouldBe("Sync.SequenceUnavailable");
@@ -130,10 +130,10 @@ public sealed class SiteChangeStreamerTests
 
     private sealed class FakeFeed : ISiteChangeFeed
     {
-        private readonly Channel<SiteChangeRecord> _channel = Channel.CreateUnbounded<SiteChangeRecord>();
+        private readonly Channel<long> _channel = Channel.CreateUnbounded<long>();
         private readonly TaskCompletionSource _subscribed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public ISiteChangeSubscription Subscribe(Guid siteId, long fromSequence)
+        public ISiteChangeSubscription Subscribe(Guid siteId)
         {
             _subscribed.TrySetResult();
             return new Subscription(_channel.Reader);
@@ -141,11 +141,11 @@ public sealed class SiteChangeStreamerTests
 
         public Task WaitForSubscriberAsync() => _subscribed.Task;
 
-        public void Push(SiteChangeRecord change) => _channel.Writer.TryWrite(change);
+        public void Announce(long latestSequence) => _channel.Writer.TryWrite(latestSequence);
 
-        private sealed class Subscription(ChannelReader<SiteChangeRecord> reader) : ISiteChangeSubscription
+        private sealed class Subscription(ChannelReader<long> reader) : ISiteChangeSubscription
         {
-            public ChannelReader<SiteChangeRecord> Changes => reader;
+            public ChannelReader<long> LatestSequence => reader;
 
             public void Dispose()
             {

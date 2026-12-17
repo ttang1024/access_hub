@@ -25,7 +25,7 @@ public sealed class CreateCardholderHandler(ICardholderRepository cardholders, I
         }
 
         cardholders.Add(cardholder.Value);
-        audit.Record("Cardholder.Created", nameof(CardholderAggregate), cardholder.Value.Id.ToString(), null, Summary(cardholder.Value));
+        audit.Record("Cardholder.Created", "Cardholder", cardholder.Value.Id.ToString(), null, Summary(cardholder.Value));
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return cardholder.Value.Id.Value;
     }

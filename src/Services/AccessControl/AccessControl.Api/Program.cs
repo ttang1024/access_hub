@@ -16,7 +16,6 @@ builder.AddAccessHubAuthentication().AddSiteApiKeyAuthentication();
 builder.Services.AddAccessControlApplication();
 builder.AddAccessControlInfrastructure();
 builder.Services.AddGrpc();
-builder.Services.AddOpenApi();
 
 var app = builder.Build();
 
@@ -25,15 +24,7 @@ if (await app.ApplyMigrationsAsync<AccessControlDbContext>(args))
     return;
 }
 
-app.UseExceptionHandler();
-app.UseStatusCodePages();
-app.UseAuthentication();
-app.UseAuthorization();
-
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi().AllowAnonymous();
-}
+app.UseAccessHubWebDefaults();
 
 app.MapDefaultEndpoints();
 app.MapGrpcService<AccessListSyncService>();

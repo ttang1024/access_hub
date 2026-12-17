@@ -33,12 +33,12 @@ public sealed class ApplyAccessGroupChangedHandler(IProjectionStore store, SiteL
         }
 
         sites.UnionWith(group.SiteIds);
-        var members = await store.GetCardholderIdsInGroupAsync(e.AccessGroupId, cancellationToken);
-        var cards = await store.GetCardsOfCardholdersAsync(members, cancellationToken);
+        await reconciler.ReconcileAsync(
+            AccessListEntryKind.AccessGroup, [group.AccessGroupId], sites, (_, siteId) => SiteEntryCalculator.ForGroup(group, siteId), e.OccurredAt, cancellationToken);
 
-        var targets = new List<ReconcileTarget> { new(AccessListEntryKind.AccessGroup, e.AccessGroupId, sites) };
-        targets.AddRange(cards.Select(c => new ReconcileTarget(AccessListEntryKind.Card, c.CardId, sites)));
-        await reconciler.ReconcileAsync(targets, e.OccurredAt, cancellationToken);
+        var members = await store.GetCardholderIdsInGroupAsync(group.AccessGroupId, cancellationToken);
+        var cards = await store.GetCardsOfCardholdersAsync(members, cancellationToken);
+        await reconciler.ReconcileCardsAsync(cards, sites, e.OccurredAt, cancellationToken);
         return Result.Success();
     }
 }

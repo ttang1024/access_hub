@@ -47,6 +47,9 @@ namespace AccessHub.Alarm.Infrastructure.Persistence.Migrations
                     b.HasKey("SourceEventId")
                         .HasName("pk_recent_denials");
 
+                    b.HasIndex("OccurredAt")
+                        .HasDatabaseName("ix_recent_denials_occurred_at");
+
                     b.HasIndex("CardNumber", "OccurredAt")
                         .HasDatabaseName("ix_recent_denials_card_number_occurred_at");
 

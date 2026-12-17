@@ -1,7 +1,7 @@
 namespace AccessHub.AccessControl.Application.Abstractions;
 
-/// <summary>In-process fan-out of newly committed changes to this replica's open streams.</summary>
+/// <summary>Tells this replica's open streams that their site's log has grown. Carries no changes: streams read the log.</summary>
 public interface ISiteChangeFeed
 {
-    ISiteChangeSubscription Subscribe(Guid siteId, long fromSequence);
+    ISiteChangeSubscription Subscribe(Guid siteId);
 }

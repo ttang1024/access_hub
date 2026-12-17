@@ -40,17 +40,17 @@ internal sealed class CardholderReadModel(CardholderDbContext db) : ICardholderR
         var query = db.Cardholders.AsNoTracking();
         if (!string.IsNullOrWhiteSpace(search))
         {
-            var pattern = $"%{search.Trim().Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal)}%";
+            var pattern = $"%{search.Trim().Replace("\\", "\\\\", StringComparison.Ordinal).Replace("%", "\\%", StringComparison.Ordinal).Replace("_", "\\_", StringComparison.Ordinal)}%";
             query = query.Where(c => EF.Functions.ILike(c.LastName, pattern) || EF.Functions.ILike(c.FirstName, pattern));
         }
 
         var total = await query.CountAsync(cancellationToken);
         var items = await query.OrderBy(c => c.LastName).ThenBy(c => c.FirstName).ThenBy(c => c.Id)
-            .Skip(page.Skip).Take(page.Take).ToListAsync(cancellationToken);
+            .Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
         return new PagedResult<CardholderDto>(
             items.Select(c => new CardholderDto(c.Id.Value, c.FirstName, c.LastName, c.IsActive, c.AccessGroupIds.Select(g => g.Value).ToList(), c.Version)).ToList(),
             page.Page,
-            page.Take,
+            page.PageSize,
             total);
     }
 
@@ -77,8 +77,8 @@ internal sealed class CardholderReadModel(CardholderDbContext db) : ICardholderR
     {
         var query = db.AccessGroups.AsNoTracking().Where(g => !g.IsDeleted);
         var total = await query.CountAsync(cancellationToken);
-        var items = await query.OrderBy(g => g.Name).ThenBy(g => g.Id).Skip(page.Skip).Take(page.Take).ToListAsync(cancellationToken);
-        return new PagedResult<AccessGroupDto>(items.Select(ToDto).ToList(), page.Page, page.Take, total);
+        var items = await query.OrderBy(g => g.Name).ThenBy(g => g.Id).Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
+        return new PagedResult<AccessGroupDto>(items.Select(ToDto).ToList(), page.Page, page.PageSize, total);
     }
 
     private static AccessGroupDto ToDto(AccessGroup g) => new(
@@ -90,7 +90,7 @@ internal sealed class CardholderReadModel(CardholderDbContext db) : ICardholderR
     private static async Task<PagedResult<T>> PageAsync<T>(IQueryable<T> query, PageRequest page, CancellationToken cancellationToken)
     {
         var total = await query.CountAsync(cancellationToken);
-        var items = await query.Skip(page.Skip).Take(page.Take).ToListAsync(cancellationToken);
-        return new PagedResult<T>(items, page.Page, page.Take, total);
+        var items = await query.Skip(page.Skip).Take(page.PageSize).ToListAsync(cancellationToken);
+        return new PagedResult<T>(items, page.Page, page.PageSize, total);
     }
 }

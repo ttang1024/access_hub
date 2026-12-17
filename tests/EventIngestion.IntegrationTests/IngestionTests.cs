@@ -111,6 +111,20 @@ public sealed class IngestionTests(IngestionFixture fixture)
         result.Accepted.ShouldBe(500);
     }
 
+    [Theory]
+    [InlineData("2", null)]                              // numeric enum value: would skip the AccessDenied rules
+    [InlineData("AccessGranted, AccessDenied", null)]    // flags syntax: would be stored as DoorOpened
+    [InlineData("DoorOpened", "CARDNUMBERLONGERTHANTHIRTYTWOCHARACTERS")]
+    public async Task MalformedTypeOrCard_Returns400NotAServerError(string type, string? card)
+    {
+        // A 5xx here would make the site retry the same batch forever; only a 400 moves it out of the buffer.
+        var (siteId, _, client) = await fixture.RegisterSiteAsync();
+
+        var response = await client.PostAsJsonAsync($"/api/v1/sites/{siteId}/events", new { events = new[] { Simple(type) with { cardNumber = card } } }, TestContext.Current.CancellationToken);
+
+        response.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
+
     [Fact]
     public async Task EventInFuture_Returns400()
     {

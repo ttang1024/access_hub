@@ -80,9 +80,9 @@ sequenceDiagram
     MQ->>AC: CardRevoked (inbox)
     AC->>AC: tx: advisory lock · version check · recompute card entry per site<br/>· diff · SELECT site FOR UPDATE · append site_changes(seq N)
     loop every 500 ms
-        P->>AC: site_changes where seq > cursor
+        P->>AC: latest seq per streamed site
     end
-    P-->>S: StreamChanges: change N
+    P-->>S: wake stream; it sends change N from the log
     S->>S: apply only if N == applied+1 (SQLite tx)
     Note over S: next swipe of that card → CardRevoked
 ```
@@ -90,7 +90,7 @@ sequenceDiagram
 - **Projection.** Each Cardholder event updates a version-guarded read model, then recomputes the entry each affected site should hold and compares it with the stored one. Only a real difference appends a change, so redeliveries, stale versions and edits invisible to a site cost nothing downstream.
 - **Snapshot.** `GetSnapshot` streams the list in chunks of 500 from one `REPEATABLE READ` snapshot and ends with the sequence it reflects.
 - **Stream.** `StreamChanges(from)` sends the backlog, then live changes, plus a heartbeat every 15 seconds. A `from` outside the retained log (7 days) fails with `FAILED_PRECONDITION` and the site takes a new snapshot.
-- **Fan-out.** One poller per replica, every 500 ms, feeding that replica's streams in-process. Replicas share nothing but the log.
+- **Fan-out.** One poller per replica, every 500 ms, waking that replica's streams when their site's log has grown; each stream reads the log itself. Replicas share nothing but the log.
 - **Revocation budget.** Outbox delivery (about 250 ms) plus poll interval (up to 500 ms) plus two commits. Measured at 201 ms end to end against a 5-second target ([ADR 0005](adr/0005-revocation-propagation.md)).
 
 ## Access decision
@@ -140,7 +140,7 @@ stateDiagram-v2
     Closed --> [*]
 ```
 
-The lifecycle is a MassTransit saga ([ADR 0008](adr/0008-alarm-lifecycle-as-saga.md)). A high-priority alarm still `Raised` after 2 minutes escalates through a scheduled message that acknowledging cancels. An invalid transition returns 409 and changes nothing. The SignalR hub at `/hubs/alarms` pushes every site event and alarm change to dashboards; Redis is its backplane and holds no state.
+The lifecycle is a MassTransit saga ([ADR 0008](adr/0008-alarm-lifecycle-as-saga.md)). A high-priority alarm still `Raised` after 2 minutes escalates through a scheduled message that acknowledging cancels. An invalid transition returns 409 and changes nothing. The SignalR hub at `/hubs/alarms` pushes every site event and alarm change to dashboards; Redis is its backplane and holds no state. Dashboards connect by WebSocket without negotiation, so replicas need no sticky sessions, and a connection closes when its token expires.
 
 ## Behaviour under failure
 
@@ -166,7 +166,7 @@ Api ──► Application ──► Domain
 ```
 
 - **Domain:** aggregates (Cardholder), the decision engine and list model (AccessControl), event validation (EventIngestion), alarm rules (Alarm). No infrastructure references, no public setters.
-- **Application:** one handler per use case, a FluentValidation decorator, the interfaces Infrastructure implements, domain-to-integration event mapping.
+- **Application:** one handler per command, a FluentValidation decorator, read-model interfaces that endpoints query directly, the interfaces Infrastructure implements, domain-to-integration event mapping.
 - **Infrastructure:** EF Core, MassTransit consumers and the saga, gRPC fan-out, raw SQL where it matters (batch insert, sequence allocation).
 - **Api:** minimal API endpoint groups, gRPC services, the SignalR hub, composition root.
 
@@ -177,7 +177,7 @@ Api ──► Application ──► Domain
 - **Operators:** Keycloak JWT (audience `accesshub-api`, flat `roles` claim). `admin` does everything, `operator` reads and acknowledges or closes alarms, `viewer` reads.
 - **Sites:** `X-Site-Id` and `X-Api-Key`. Each service checks the key against a SHA-256 hash it learned from an event, in constant time ([ADR 0007](adr/0007-site-api-key-hashes-by-event.md)). The site ID comes from the authenticated key, never from the request body.
 - **Audit:** every state-changing command writes an `audit_entries` row in the same transaction.
-- **Rate limiting:** the gateway limits site endpoints per `X-Site-Id` with a token bucket (20 requests/s, burst 60). Malformed site IDs share one small bucket, so random headers cannot create unbounded partitions.
+- **Rate limiting:** the gateway limits site endpoints per `X-Site-Id` with a token bucket (20 requests/s, burst 60). Malformed site IDs share one small bucket. The header is not authenticated at the gateway, so this keeps real sites fair to each other; it does not stop an attacker.
 - **Errors:** RFC 9457 `ProblemDetails`, never a stack trace. Unhandled exceptions are logged with the trace ID.
 
 ## Observability
@@ -192,7 +192,7 @@ Every process exports OpenTelemetry traces, metrics and logs, including the simu
 | `accesshub.alarms.open` (gauge, by rule) | Alarm |
 | `accesshub.access_decisions` (counter, by result and reason), `accesshub.access_decision.duration` (histogram) | Site controller |
 
-Every service exposes `/health/live` and `/health/ready`; readiness checks the database and the broker.
+Every service exposes `/health/live` and `/health/ready`; readiness fails without the database. A lost broker reports `Degraded` but stays ready, because writes still commit to the outbox.
 
 ## Deployment
 

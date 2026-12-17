@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using AccessHub.AccessControl.Domain.AccessLists;
+using AccessHub.AccessControl.Domain.ReadModel;
 using Microsoft.EntityFrameworkCore;
 
 namespace AccessHub.AccessControl.IntegrationTests;
@@ -56,6 +58,38 @@ public sealed class ProjectionTests(AccessControlFixture fixture)
         var entries = await fixture.WithDbAsync(db => db.SiteEntries.AsNoTracking().Where(e => e.SiteId == site.SiteId).Select(e => new { e.Kind, e.EntityId }).ToListAsync());
         entries.ShouldContain(new { Kind = AccessListEntryKind.Card, EntityId = card });
         entries.ShouldContain(new { Kind = AccessListEntryKind.AccessGroup, EntityId = group });
+    }
+
+    [Fact]
+    public async Task LargeGroupGainsASite_ProjectsEveryMemberWithoutHoldingUpRevocations()
+    {
+        // All projections share one lock, so a slow group change delays every revocation behind it.
+        const int Members = 2000;
+        var (first, second) = (await new TestSite(fixture).RegisterAsync(), await new TestSite(fixture).RegisterAsync());
+        await fixture.WithDbAsync(async db =>
+        {
+            for (var i = 0; i < Members; i++)
+            {
+                var (holder, card) = (CardholderState.Create(Guid.CreateVersion7()), CardState.Create(Guid.CreateVersion7()));
+                holder.Apply(true, [first.GroupId], 1, DateTimeOffset.UtcNow);
+                card.Apply(holder.CardholderId, TestSite.NewCardNumber(), null, null, 1);
+                db.AddRange(holder, card);
+            }
+
+            return await db.SaveChangesAsync();
+        });
+
+        var stopwatch = Stopwatch.StartNew();
+        await fixture.Events.PublishAsync(new Contracts.IntegrationEvents.Cardholder.AccessGroupChanged(
+            Guid.NewGuid(), DateTimeOffset.UtcNow, Guid.NewGuid(), first.GroupId, "Staff", false,
+            [new(first.DoorId, first.SiteId, TestSite.AllWeek), new(second.DoorId, second.SiteId, TestSite.AllWeek)], 2));
+        await fixture.WaitForSequenceAsync(second.SiteId, 2 + 1 + Members, TimeSpan.FromMinutes(3));
+        stopwatch.Stop();
+
+
+        var sequences = await fixture.WithDbAsync(db => db.SiteChanges.Where(c => c.SiteId == second.SiteId).OrderBy(c => c.Sequence).Select(c => c.Sequence).ToListAsync());
+        sequences.ShouldBe(Enumerable.Range(1, 2 + 1 + Members).Select(i => (long)i));
+        stopwatch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(5), $"took {stopwatch.Elapsed}; the revocation budget (ADR 0005)");
     }
 
     [Fact]

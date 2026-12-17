@@ -14,3 +14,10 @@ resources:
   - event-ingestion-api.yaml
   - alarm-api.yaml
   - gateway.yaml
+patches:
+  # Nothing here calls the Kubernetes API, so no pod needs a token for it.
+  - target: { kind: Deployment|Job }
+    patch: |
+      - op: add
+        path: /spec/template/spec/automountServiceAccountToken
+        value: false

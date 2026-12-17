@@ -7,7 +7,7 @@ using AccessHub.BuildingBlocks.Domain;
 namespace AccessHub.AccessControl.Application.Features.Explain;
 
 /// <summary>Runs the same engine the sites run, against the cloud's copy of the list. No side effects.</summary>
-public sealed class ExplainAccessHandler(IAccessControlReadModel readModel, TimeProvider clock) : IQueryHandler<ExplainAccessQuery, ExplainAccessResponse>
+public sealed class ExplainAccessHandler(IAccessControlReadModel readModel, TimeProvider clock) : ICommandHandler<ExplainAccessQuery, ExplainAccessResponse>
 {
     public async Task<Result<ExplainAccessResponse>> HandleAsync(ExplainAccessQuery query, CancellationToken cancellationToken)
     {

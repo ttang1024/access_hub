@@ -1,5 +1,4 @@
 using AccessHub.AccessControl.Application;
-using AccessHub.AccessControl.Application.Abstractions;
 using AccessHub.AccessControl.Application.Sync;
 using AccessHub.AccessControl.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -11,8 +10,8 @@ using Microsoft.Extensions.Options;
 namespace AccessHub.AccessControl.Infrastructure.Sync;
 
 /// <summary>
-/// One per replica: every poll interval, reads newly committed changes for the sites this replica streams to and hands
-/// them to the feed. Also refreshes the per-site lag gauge.
+/// One per replica: every poll interval, reads the latest sequence of the sites this replica streams to and wakes the
+/// streams that are behind. Also refreshes the per-site lag gauge.
 /// </summary>
 public sealed partial class SiteChangePoller(
     SiteChangeFeed feed,
@@ -22,7 +21,6 @@ public sealed partial class SiteChangePoller(
     TimeProvider clock,
     ILogger<SiteChangePoller> logger) : BackgroundService
 {
-    private const int MaxRowsPerPoll = 5000;
     private static readonly TimeSpan LagRefreshInterval = TimeSpan.FromSeconds(5);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -50,29 +48,21 @@ public sealed partial class SiteChangePoller(
 
     private async Task PollAsync(CancellationToken cancellationToken)
     {
-        var cursors = feed.Cursors();
-        if (cursors.Count == 0)
+        var siteIds = feed.SiteIds();
+        if (siteIds.Count == 0)
         {
             return;
         }
 
-        var siteIds = cursors.Select(c => c.SiteId).ToArray();
-        var after = cursors.Select(c => c.Cursor).ToArray();
         await using var scope = scopeFactory.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AccessControlDbContext>();
-        var rows = await db.SiteChanges
-            .FromSql($"""
-                SELECT c.* FROM access_control.site_changes c
-                JOIN unnest({siteIds}::uuid[], {after}::bigint[]) AS s(site_id, cursor) ON c.site_id = s.site_id AND c.sequence > s.cursor
-                ORDER BY c.site_id, c.sequence
-                LIMIT {MaxRowsPerPoll}
-                """)
-            .AsNoTracking()
+        var latest = await db.Sites.AsNoTracking()
+            .Where(s => siteIds.Contains(s.SiteId))
+            .Select(s => new { s.SiteId, s.LastSequence })
             .ToListAsync(cancellationToken);
-
-        foreach (var site in rows.GroupBy(r => r.SiteId))
+        foreach (var site in latest)
         {
-            feed.Publish(site.Key, site.Select(c => new SiteChangeRecord(c.SiteId, c.Sequence, c.Kind, c.EntityId, c.Payload, c.ChangedAt)).ToList());
+            feed.Announce(site.SiteId, site.LastSequence);
         }
     }
 

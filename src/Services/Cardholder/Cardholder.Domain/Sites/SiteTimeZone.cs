@@ -3,7 +3,7 @@ using AccessHub.BuildingBlocks.Domain;
 namespace AccessHub.Cardholder.Domain.Sites;
 
 /// <summary>An IANA time zone ID that the runtime can resolve.</summary>
-public sealed record SiteTimeZone : IValueObject
+public sealed record SiteTimeZone
 {
     private SiteTimeZone(string id) => Id = id;
 

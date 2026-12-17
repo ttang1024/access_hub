@@ -5,53 +5,49 @@ using AccessHub.AccessControl.Domain.ReadModel;
 namespace AccessHub.AccessControl.Application.Projection;
 
 /// <summary>
-/// Recomputes what each affected site should hold for each target entity and appends a change only where the result
-/// differs from what the site holds. This makes projections idempotent by construction: a redelivered or stale event
-/// produces the same desired entries and therefore no changes.
+/// Recomputes what each affected site should hold for each entity and appends a change only where the result differs
+/// from what the site holds. This makes projections idempotent by construction: a redelivered or stale event produces
+/// the same desired entries and therefore no changes.
+/// It works on sets, with a fixed number of queries however many cards are affected, because projections run one at a
+/// time: a slow one delays every revocation queued behind it.
 /// </summary>
 public sealed class SiteListReconciler(IProjectionStore store)
 {
-    public async Task ReconcileAsync(IReadOnlyCollection<ReconcileTarget> targets, DateTimeOffset changedAt, CancellationToken cancellationToken)
+    /// <summary>Reconciles cards at the candidate sites and wherever they are held now.</summary>
+    public async Task ReconcileCardsAsync(IReadOnlyCollection<CardState> cards, IReadOnlyCollection<Guid> candidateSites, DateTimeOffset changedAt, CancellationToken cancellationToken)
     {
         await store.SaveChangesAsync(cancellationToken);
+        var holders = await store.GetCardholdersAsync(cards.Select(c => c.CardholderId).Distinct().ToList(), cancellationToken);
+        var groups = await store.GetGroupsAsync(holders.Values.SelectMany(h => h.AccessGroupIds).Distinct().ToList(), cancellationToken);
+        var cardsById = cards.ToDictionary(c => c.CardId);
 
-        // Deterministic order (site, kind, entity) so sequences are reproducible and lock order is stable.
-        var work = new SortedSet<(Guid Site, AccessListEntryKind Kind, Guid Entity)>();
-        foreach (var target in targets)
-        {
-            var holding = await store.GetSitesHoldingEntryAsync(target.Kind, target.EntityId, cancellationToken);
-            foreach (var site in target.CandidateSites.Concat(holding))
-            {
-                work.Add((site, target.Kind, target.EntityId));
-            }
-        }
-
-        foreach (var (site, kind, entity) in work)
-        {
-            var desired = EntryPayloads.Serialize(await DesiredEntryAsync(site, kind, entity, cancellationToken));
-            var current = await store.GetEntryPayloadAsync(site, kind, entity, cancellationToken);
-            if (!string.Equals(desired, current, StringComparison.Ordinal))
-            {
-                await store.AppendChangeAsync(site, kind, entity, desired, changedAt, cancellationToken);
-            }
-        }
+        await ReconcileAsync(
+            AccessListEntryKind.Card,
+            cardsById.Keys,
+            candidateSites,
+            (cardId, siteId) => SiteEntryCalculator.ForCard(cardsById[cardId], holders.GetValueOrDefault(cardsById[cardId].CardholderId), groups, siteId),
+            changedAt,
+            cancellationToken);
     }
 
-    private async Task<object?> DesiredEntryAsync(Guid siteId, AccessListEntryKind kind, Guid entityId, CancellationToken cancellationToken)
+    /// <summary>Reconciles entities of one kind, given the entry each site should hold (null for none).</summary>
+    public async Task ReconcileAsync(
+        AccessListEntryKind kind, IReadOnlyCollection<Guid> entityIds, IReadOnlyCollection<Guid> candidateSites, Func<Guid, Guid, object?> desiredEntry, DateTimeOffset changedAt, CancellationToken cancellationToken)
     {
-        switch (kind)
+        await store.SaveChangesAsync(cancellationToken);
+        var current = await store.GetEntriesAsync(kind, entityIds, cancellationToken);
+
+        // Deterministic order (site, entity) so sequences are reproducible and site rows are locked in a stable order.
+        var changes = entityIds.SelectMany(entity => candidateSites.Select(site => (SiteId: site, EntityId: entity)))
+            .Union(current.Keys)
+            .Order()
+            .Select(key => new SiteEntryChange(key.SiteId, key.EntityId, EntryPayloads.Serialize(desiredEntry(key.EntityId, key.SiteId))))
+            .Where(change => !string.Equals(change.Payload, current.GetValueOrDefault((change.SiteId, change.EntityId)), StringComparison.Ordinal))
+            .ToList();
+
+        if (changes.Count > 0)
         {
-            case AccessListEntryKind.Door:
-                return SiteEntryCalculator.ForDoor(await store.FindDoorAsync(entityId, cancellationToken), siteId);
-            case AccessListEntryKind.AccessGroup:
-                return SiteEntryCalculator.ForGroup(await store.FindGroupAsync(entityId, cancellationToken), siteId);
-            case AccessListEntryKind.Card:
-                var card = await store.FindCardAsync(entityId, cancellationToken);
-                var holder = card is null ? null : await store.FindCardholderAsync(card.CardholderId, cancellationToken);
-                var groups = holder is null ? new Dictionary<Guid, AccessGroupState>() : await store.GetGroupsAsync(holder.AccessGroupIds.ToList(), cancellationToken);
-                return SiteEntryCalculator.ForCard(card, holder, groups, siteId);
-            default:
-                throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown entry kind.");
+            await store.AppendChangesAsync(kind, changes, changedAt, cancellationToken);
         }
     }
 }

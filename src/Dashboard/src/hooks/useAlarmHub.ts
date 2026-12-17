@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr'
+import { HttpTransportType, HubConnectionBuilder, HubConnectionState, LogLevel } from '@microsoft/signalr'
 import { useQueryClient } from '@tanstack/react-query'
 import { useAuth } from 'react-oidc-context'
 import { config, MAX_FEED_EVENTS } from '../lib/config'
 import type { Alarm, Paged, SiteEvent } from '../lib/types'
 import { OPEN_ALARMS_KEY } from './useAlarms'
+
+const RETRY_DELAY_MS = 5000
 
 /** Live site events and alarm changes over SignalR (through the gateway). */
 export function useAlarmHub() {
@@ -22,13 +24,21 @@ export function useAlarmHub() {
   useEffect(() => {
     if (!isAuthenticated) return
     const connection = new HubConnectionBuilder()
-      .withUrl(`${config.gatewayUrl}/hubs/alarms`, { accessTokenFactory: () => tokenRef.current ?? '' })
+      .withUrl(`${config.gatewayUrl}/hubs/alarms`, {
+        accessTokenFactory: () => tokenRef.current ?? '',
+        // Negotiation takes two requests that must hit the same replica; a WebSocket alone needs no sticky sessions.
+        transport: HttpTransportType.WebSockets,
+        skipNegotiation: true,
+      })
       .withAutomaticReconnect()
       .configureLogging(LogLevel.Warning)
       .build()
 
-    connection.on('siteEvent', (event: SiteEvent) =>
-      setEvents((current) => [event, ...current.filter((e) => e.eventId !== event.eventId)].slice(0, MAX_FEED_EVENTS)),
+    connection.on('siteEvents', (batch: SiteEvent[]) =>
+      setEvents((current) => {
+        const received = new Set(batch.map((e) => e.eventId))
+        return [...[...batch].reverse(), ...current.filter((e) => !received.has(e.eventId))].slice(0, MAX_FEED_EVENTS)
+      }),
     )
     connection.on('alarmChanged', (alarm: Alarm) =>
       client.setQueryData<Paged<Alarm>>(OPEN_ALARMS_KEY, (page) => {
@@ -39,18 +49,30 @@ export function useAlarmHub() {
         return { ...page, items, totalCount: items.length }
       }),
     )
-    connection.onreconnecting(() => setState(HubConnectionState.Reconnecting))
-    connection.onreconnected(() => setState(HubConnectionState.Connected))
-    connection.onclose(() => setState(HubConnectionState.Disconnected))
-
     let disposed = false
-    connection
-      .start()
-      .then(() => !disposed && setState(HubConnectionState.Connected))
-      .catch(() => !disposed && setState(HubConnectionState.Disconnected))
+    let retry: ReturnType<typeof setTimeout> | undefined
+    const onConnected = () => {
+      setState(HubConnectionState.Connected)
+      // Changes pushed while disconnected are gone, so reload the list.
+      void client.invalidateQueries({ queryKey: OPEN_ALARMS_KEY })
+    }
+    // Automatic reconnect covers neither a failed first start nor a connection that has given up.
+    const start = () => {
+      connection.start().then(onConnected).catch(retryLater)
+    }
+    const retryLater = () => {
+      if (disposed) return
+      setState(HubConnectionState.Disconnected)
+      retry = setTimeout(start, RETRY_DELAY_MS)
+    }
+    connection.onreconnecting(() => setState(HubConnectionState.Reconnecting))
+    connection.onreconnected(onConnected)
+    connection.onclose(retryLater)
+    start()
 
     return () => {
       disposed = true
+      clearTimeout(retry)
       void connection.stop()
     }
   }, [isAuthenticated, client])

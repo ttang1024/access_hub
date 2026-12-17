@@ -21,7 +21,7 @@ Measured on the development laptop: outbox delivery of about 600 messages/s per 
 - Consumers work set-based on the batch, in one inbox transaction:
   - **Stale grants (AccessControl):** loads all the batch's cards and cardholders in two queries.
   - **Repeated denials (Alarm):** locks the batch's cards in sorted order, so concurrent batches cannot deadlock; reads the stored denials; inserts the new ones; then evaluates each denial in `OccurredAt` order against what came before. A batch triggers exactly as its events would arriving one at a time, and already-stored events trigger nothing.
-  - **Live feed:** pushes each event.
+  - **Live feed:** pushes the batch as one `siteEvents` message.
 
 ## Alternative rejected
 

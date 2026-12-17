@@ -3,6 +3,7 @@ using AccessHub.BuildingBlocks.Infrastructure.Auth;
 using AccessHub.BuildingBlocks.Infrastructure.Web;
 using AccessHub.Cardholder.Application.Abstractions;
 using AccessHub.Cardholder.Application.Features.Sites;
+using AccessHub.Cardholder.Domain.Sites;
 
 namespace AccessHub.Cardholder.Api.Endpoints;
 
@@ -28,15 +29,15 @@ internal static class SitesEndpoints
             .Produces<RotateSiteApiKeyResponse>()
             .ProducesProblem(StatusCodes.Status404NotFound);
 
-        group.MapGet("/", async (int? page, int? pageSize, IQueryHandler<ListSitesQuery, PagedResult<SiteDto>> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new ListSitesQuery(page ?? 1, pageSize ?? 20), ct)).Match(Results.Ok))
+        group.MapGet("/", (int? page, int? pageSize, ICardholderReadModel readModel, CancellationToken ct) =>
+                ResultHttpExtensions.PageAsync(page, pageSize, p => readModel.ListSitesAsync(p, ct)))
             .RequireAuthorization(AuthConstants.Policies.Viewer)
             .WithSummary("List sites")
             .Produces<PagedResult<SiteDto>>()
             .ProducesValidationProblem();
 
-        group.MapGet("/{siteId:guid}", async (Guid siteId, IQueryHandler<GetSiteQuery, SiteDto> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new GetSiteQuery(siteId), ct)).Match(Results.Ok))
+        group.MapGet("/{siteId:guid}", async (Guid siteId, ICardholderReadModel readModel, CancellationToken ct) =>
+                (await readModel.GetSiteAsync(siteId, ct)).OkOr(SiteErrors.NotFound(new SiteId(siteId))))
             .RequireAuthorization(AuthConstants.Policies.Viewer)
             .WithSummary("Get a site")
             .Produces<SiteDto>()

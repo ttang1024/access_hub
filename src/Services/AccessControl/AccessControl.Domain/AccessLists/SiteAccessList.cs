@@ -31,8 +31,6 @@ public sealed class SiteAccessList
 
     public AccessGroupEntry? FindGroup(Guid accessGroupId) => _groups.GetValueOrDefault(accessGroupId);
 
-    public DoorEntry? FindDoor(Guid doorId) => _doors.GetValueOrDefault(doorId);
-
     public void Upsert(DoorEntry door) => _doors[door.DoorId] = door;
 
     public void Upsert(AccessGroupEntry group) => _groups[group.AccessGroupId] = group;

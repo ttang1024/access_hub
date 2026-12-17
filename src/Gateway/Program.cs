@@ -19,8 +19,7 @@ var origins = builder.Configuration.GetSection(GatewayConstants.CorsOriginsKey).
 builder.Services.AddCors(o => o.AddPolicy(GatewayConstants.DashboardCorsPolicy, p => p
     .WithOrigins(origins)
     .AllowAnyHeader()
-    .AllowAnyMethod()
-    .AllowCredentials()));
+    .AllowAnyMethod()));
 
 var app = builder.Build();
 

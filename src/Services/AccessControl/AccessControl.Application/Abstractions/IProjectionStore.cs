@@ -24,6 +24,8 @@ public interface IProjectionStore
 
     Task<CardholderState?> FindCardholderAsync(Guid cardholderId, CancellationToken cancellationToken);
 
+    Task<IReadOnlyDictionary<Guid, CardholderState>> GetCardholdersAsync(IReadOnlyCollection<Guid> cardholderIds, CancellationToken cancellationToken);
+
     Task<IReadOnlyList<Guid>> GetCardholderIdsInGroupAsync(Guid accessGroupId, CancellationToken cancellationToken);
 
     Task<CardState?> FindCardAsync(Guid cardId, CancellationToken cancellationToken);
@@ -40,17 +42,14 @@ public interface IProjectionStore
 
     void Add(CardState card);
 
-    /// <summary>Sites whose current list holds this entity.</summary>
-    Task<IReadOnlyList<Guid>> GetSitesHoldingEntryAsync(AccessListEntryKind kind, Guid entityId, CancellationToken cancellationToken);
-
-    /// <summary>The payload the site currently holds for this entity, or null if it holds none.</summary>
-    Task<string?> GetEntryPayloadAsync(Guid siteId, AccessListEntryKind kind, Guid entityId, CancellationToken cancellationToken);
+    /// <summary>The payload every site currently holds for these entities.</summary>
+    Task<IReadOnlyDictionary<(Guid SiteId, Guid EntityId), string>> GetEntriesAsync(AccessListEntryKind kind, IReadOnlyCollection<Guid> entityIds, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Sets (or, with a null payload, removes) the site's entry and appends one change with the next gap-free sequence,
-    /// allocated under the site row lock.
+    /// Sets (or, with a null payload, removes) each entry and appends one change per entry, in the given order, with the
+    /// site's next gap-free sequence, allocated under the site row lock.
     /// </summary>
-    Task AppendChangeAsync(Guid siteId, AccessListEntryKind kind, Guid entityId, string? payload, DateTimeOffset changedAt, CancellationToken cancellationToken);
+    Task AppendChangesAsync(AccessListEntryKind kind, IReadOnlyCollection<SiteEntryChange> changes, DateTimeOffset changedAt, CancellationToken cancellationToken);
 
     /// <summary>Flushes pending read-model changes inside the current transaction.</summary>
     Task SaveChangesAsync(CancellationToken cancellationToken);

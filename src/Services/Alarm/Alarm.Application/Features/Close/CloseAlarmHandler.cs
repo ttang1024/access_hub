@@ -9,7 +9,7 @@ public sealed class CloseAlarmHandler(IAlarmCommandSender sender, ICurrentUser u
 {
     public async Task<Result> HandleAsync(CloseAlarmCommand command, CancellationToken cancellationToken)
     {
-        var (_, rejected) = await sender.CloseAsync(new CloseAlarm(command.AlarmId, user.UserId, command.Note.Trim()), cancellationToken);
+        var rejected = await sender.SendAsync(new CloseAlarm(command.AlarmId, user.UserId, command.Note.Trim()), cancellationToken);
         return rejected is null ? Result.Success() : AlarmCommandErrors.ToError(rejected, "closed");
     }
 }

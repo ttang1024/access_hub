@@ -3,6 +3,7 @@ using AccessHub.BuildingBlocks.Infrastructure.Auth;
 using AccessHub.BuildingBlocks.Infrastructure.Web;
 using AccessHub.Cardholder.Application.Abstractions;
 using AccessHub.Cardholder.Application.Features.Cards;
+using AccessHub.Cardholder.Domain.Cards;
 
 namespace AccessHub.Cardholder.Api.Endpoints;
 
@@ -12,8 +13,8 @@ internal static class CardsEndpoints
     {
         var group = app.MapGroup(ApiRoutes.Cards).WithTags(ApiRoutes.Tags.Cards);
 
-        group.MapGet("/{cardId:guid}", async (Guid cardId, IQueryHandler<GetCardQuery, CardDto> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new GetCardQuery(cardId), ct)).Match(Results.Ok))
+        group.MapGet("/{cardId:guid}", async (Guid cardId, ICardholderReadModel readModel, CancellationToken ct) =>
+                (await readModel.GetCardAsync(cardId, ct)).OkOr(CardErrors.NotFound(new CardId(cardId))))
             .RequireAuthorization(AuthConstants.Policies.Viewer)
             .WithSummary("Get a card")
             .Produces<CardDto>()

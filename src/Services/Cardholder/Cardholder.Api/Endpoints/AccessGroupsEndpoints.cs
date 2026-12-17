@@ -3,6 +3,7 @@ using AccessHub.BuildingBlocks.Infrastructure.Auth;
 using AccessHub.BuildingBlocks.Infrastructure.Web;
 using AccessHub.Cardholder.Application.Abstractions;
 using AccessHub.Cardholder.Application.Features.AccessGroups;
+using AccessHub.Cardholder.Domain.AccessGroups;
 
 namespace AccessHub.Cardholder.Api.Endpoints;
 
@@ -38,14 +39,14 @@ internal static class AccessGroupsEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
-        group.MapGet("/", async (int? page, int? pageSize, IQueryHandler<ListAccessGroupsQuery, PagedResult<AccessGroupDto>> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new ListAccessGroupsQuery(page ?? 1, pageSize ?? 20), ct)).Match(Results.Ok))
+        group.MapGet("/", (int? page, int? pageSize, ICardholderReadModel readModel, CancellationToken ct) =>
+                ResultHttpExtensions.PageAsync(page, pageSize, p => readModel.ListAccessGroupsAsync(p, ct)))
             .RequireAuthorization(AuthConstants.Policies.Viewer)
             .WithSummary("List access groups")
             .Produces<PagedResult<AccessGroupDto>>();
 
-        group.MapGet("/{accessGroupId:guid}", async (Guid accessGroupId, IQueryHandler<GetAccessGroupQuery, AccessGroupDto> handler, CancellationToken ct) =>
-                (await handler.HandleAsync(new GetAccessGroupQuery(accessGroupId), ct)).Match(Results.Ok))
+        group.MapGet("/{accessGroupId:guid}", async (Guid accessGroupId, ICardholderReadModel readModel, CancellationToken ct) =>
+                (await readModel.GetAccessGroupAsync(accessGroupId, ct)).OkOr(AccessGroupErrors.NotFound(new AccessGroupId(accessGroupId))))
             .RequireAuthorization(AuthConstants.Policies.Viewer)
             .WithSummary("Get an access group")
             .Produces<AccessGroupDto>()

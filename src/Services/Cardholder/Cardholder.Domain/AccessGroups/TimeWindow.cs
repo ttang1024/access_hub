@@ -3,7 +3,7 @@ using AccessHub.BuildingBlocks.Domain;
 namespace AccessHub.Cardholder.Domain.AccessGroups;
 
 /// <summary>A window on one weekday in the site's local time. Start inclusive, end exclusive, minutes after midnight.</summary>
-public sealed record TimeWindow : IValueObject
+public sealed record TimeWindow
 {
     public const int MinutesPerDay = 24 * 60;
 

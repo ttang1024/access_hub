@@ -1,4 +1,3 @@
-using System.Text.Json.Serialization;
 using AccessHub.BuildingBlocks.Infrastructure.Auth;
 using AccessHub.BuildingBlocks.Infrastructure.Persistence;
 using AccessHub.BuildingBlocks.Infrastructure.Web;
@@ -14,8 +13,6 @@ builder.AddAccessHubWebDefaults();
 builder.AddAccessHubAuthentication();
 builder.Services.AddCardholderApplication();
 builder.AddCardholderInfrastructure();
-builder.Services.AddOpenApi();
-builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(new JsonStringEnumConverter()));
 
 var app = builder.Build();
 
@@ -24,15 +21,7 @@ if (await app.ApplyMigrationsAsync<CardholderDbContext>(args))
     return;
 }
 
-app.UseExceptionHandler();
-app.UseStatusCodePages();
-app.UseAuthentication();
-app.UseAuthorization();
-
-if (app.Environment.IsDevelopment())
-{
-    app.MapOpenApi().AllowAnonymous();
-}
+app.UseAccessHubWebDefaults();
 
 app.MapDefaultEndpoints();
 app.MapSitesEndpoints();

@@ -26,6 +26,17 @@ public sealed class SecurityAndValidationTests(CardholderFixture fixture)
     }
 
     [Fact]
+    public async Task Readiness_WithBrokerDown_StaysReady()
+    {
+        // Writes still commit to the outbox, so a broker outage must not take every pod out of rotation.
+        await using var isolated = fixture.Factory.WithWebHostBuilder(b => b.UseSetting("ConnectionStrings:messaging", "amqp://guest:guest@127.0.0.1:1"));
+
+        var response = await isolated.CreateClient().GetAsync("/health/ready", TestContext.Current.CancellationToken);
+
+        (response.StatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)).ShouldBe((HttpStatusCode.OK, "Degraded"));
+    }
+
+    [Fact]
     public async Task ListSites_AsViewer_Returns200()
     {
         var response = await fixture.CreateClient(AuthConstants.Roles.Viewer).GetAsync("/api/v1/sites", TestContext.Current.CancellationToken);

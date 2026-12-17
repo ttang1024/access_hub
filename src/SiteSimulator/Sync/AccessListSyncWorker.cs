@@ -22,8 +22,6 @@ public sealed partial class AccessListSyncWorker(
 {
     private readonly Backoff _backoff = new(TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(30));
 
-    public DateTimeOffset? LastHeardFromCloud { get; private set; }
-
     /// <summary>Loads the persisted list so the site can decide before (or without) reaching the cloud.</summary>
     public void LoadPersistedList()
     {
@@ -100,7 +98,6 @@ public sealed partial class AccessListSyncWorker(
         var list = ProtoMapper.ToAccessList(timeZone, entries);
         store.ReplaceSnapshot(timeZone, entries, sequence.Value);
         holder.Replace(list, sequence.Value);
-        LastHeardFromCloud = clock.GetUtcNow();
         LogSnapshot(logger, site.SiteId, entries.Count, sequence.Value);
     }
 
@@ -111,7 +108,6 @@ public sealed partial class AccessListSyncWorker(
         LogStreaming(logger, site.SiteId, applied);
         await foreach (var message in call.ResponseStream.ReadAllAsync(cancellationToken))
         {
-            LastHeardFromCloud = clock.GetUtcNow();
             _backoff.Reset();
             if (message.KindCase != Proto.ChangeStreamMessage.KindOneofCase.Change)
             {

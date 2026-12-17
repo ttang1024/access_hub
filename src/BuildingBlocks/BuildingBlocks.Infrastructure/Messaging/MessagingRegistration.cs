@@ -3,6 +3,7 @@ using AccessHub.BuildingBlocks.Infrastructure.Persistence;
 using MassTransit;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 
 namespace AccessHub.BuildingBlocks.Infrastructure.Messaging;
@@ -35,6 +36,10 @@ public static class MessagingRegistration
         builder.Services.AddMassTransit(x =>
         {
             x.ConfigureAccessHubBus<TContext>(serviceName, statelessEndpoints);
+
+            // Losing the broker degrades a service, it does not make it unready: the outbox keeps accepting work. Reported
+            // as unhealthy, a broker outage would take every pod out of rotation and cut sites off from the cloud.
+            x.ConfigureHealthCheckOptions(o => o.MinimalFailureStatus = HealthStatus.Degraded);
             configureConsumers(x);
             x.UsingRabbitMq((context, cfg) =>
             {

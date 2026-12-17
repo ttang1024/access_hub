@@ -1,7 +1,5 @@
 using AccessHub.AccessControl.Application.Abstractions;
-using AccessHub.AccessControl.Application.Features.Snapshot;
 using AccessHub.AccessControl.Application.Sync;
-using AccessHub.BuildingBlocks.Application;
 using AccessHub.BuildingBlocks.Domain;
 using AccessHub.BuildingBlocks.Infrastructure.Auth;
 using Google.Protobuf.WellKnownTypes;
@@ -17,7 +15,7 @@ namespace AccessHub.AccessControl.Api.Grpc;
 /// </summary>
 [Authorize(Policy = AuthConstants.Policies.Site)]
 public sealed class AccessListSyncService(
-    IQueryHandler<GetSnapshotQuery, SiteSnapshot> snapshots,
+    ISiteChangeLog changeLog,
     SiteChangeStreamer streamer,
     IOptions<SyncOptions> options,
     IHostApplicationLifetime lifetime,
@@ -26,13 +24,8 @@ public sealed class AccessListSyncService(
     public override async Task GetSnapshot(Proto.GetSnapshotRequest request, IServerStreamWriter<Proto.SnapshotChunk> responseStream, ServerCallContext context)
     {
         var siteId = SiteId(context);
-        var result = await snapshots.HandleAsync(new GetSnapshotQuery(siteId), context.CancellationToken);
-        if (result.IsFailure)
-        {
-            throw ToRpcException(result.Error!);
-        }
-
-        var snapshot = result.Value;
+        var snapshot = await changeLog.GetSnapshotAsync(siteId, context.CancellationToken)
+            ?? throw ToRpcException(SyncErrors.UnknownSite(siteId));
         var chunks = snapshot.Entries.Chunk(options.Value.SnapshotChunkSize).ToList();
         if (chunks.Count == 0)
         {

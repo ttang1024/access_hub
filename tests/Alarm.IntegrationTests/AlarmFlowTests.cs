@@ -21,7 +21,7 @@ public sealed class AlarmFlowTests(AlarmFixture fixture)
         await using var hub = await fixture.ConnectHubAsync();
         var siteEvents = new ConcurrentBag<JsonElement>();
         var alarmChanges = new ConcurrentBag<JsonElement>();
-        hub.On<JsonElement>("siteEvent", siteEvents.Add);
+        hub.On<JsonElement>("siteEvents", batch => batch.EnumerateArray().ToList().ForEach(siteEvents.Add));
         hub.On<JsonElement>("alarmChanged", alarmChanges.Add);
         var forced = Event(DoorEventType.DoorForced);
 
@@ -44,7 +44,7 @@ public sealed class AlarmFlowTests(AlarmFixture fixture)
     {
         await using var hub = await fixture.ConnectHubAsync();
         var pushed = new ConcurrentBag<Guid>();
-        hub.On<JsonElement>("siteEvent", e => pushed.Add(e.GetProperty("eventId").GetGuid()));
+        hub.On<JsonElement>("siteEvents", batch => batch.EnumerateArray().ToList().ForEach(e => pushed.Add(e.GetProperty("eventId").GetGuid())));
         var (opened, forced) = (Event(DoorEventType.DoorOpened), Event(DoorEventType.DoorForced));
         var (openedMessage, forcedMessage) = (Guid.NewGuid(), Guid.NewGuid());
 

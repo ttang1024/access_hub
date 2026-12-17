@@ -4,5 +4,6 @@ namespace AccessHub.AccessControl.Application.Abstractions;
 
 public interface ISiteChangeSubscription : IDisposable
 {
-    ChannelReader<SiteChangeRecord> Changes { get; }
+    /// <summary>The site's latest committed sequence. Only the newest unread value is kept.</summary>
+    ChannelReader<long> LatestSequence { get; }
 }

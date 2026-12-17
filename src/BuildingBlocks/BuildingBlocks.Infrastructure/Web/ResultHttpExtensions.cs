@@ -1,3 +1,4 @@
+using AccessHub.BuildingBlocks.Application;
 using AccessHub.BuildingBlocks.Domain;
 using Microsoft.AspNetCore.Http;
 
@@ -28,6 +29,17 @@ public static class ResultHttpExtensions
                 extensions: extensions)
             : Results.Problem(detail: error.Message, statusCode: error.Type.ToStatusCode(), title: error.Code, extensions: extensions);
     }
+
+    /// <summary>Validates paging input, then returns the page or the validation problem.</summary>
+    public static async Task<IResult> PageAsync<T>(int? page, int? pageSize, Func<PageRequest, Task<PagedResult<T>>> query)
+    {
+        var request = PageRequest.Create(page, pageSize);
+        return request.IsSuccess ? Results.Ok(await query(request.Value)) : request.Error!.ToProblem();
+    }
+
+    /// <summary>Returns 200 with the value, or the not-found problem when it is null.</summary>
+    public static IResult OkOr<T>(this T? value, Error notFound)
+        where T : class => value is null ? notFound.ToProblem() : Results.Ok(value);
 
     /// <summary>Returns <paramref name="onSuccess"/> or the problem response.</summary>
     public static IResult Match(this Result result, Func<IResult> onSuccess) =>

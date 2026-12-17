@@ -1,16 +1,44 @@
+using AccessHub.BuildingBlocks.Domain;
+
 namespace AccessHub.BuildingBlocks.Application;
 
-/// <summary>Paging parameters for list queries.</summary>
-/// <param name="Page">1-based page number.</param>
-/// <param name="PageSize">Items per page, at most <see cref="MaxPageSize"/>.</param>
-public sealed record PageRequest(int Page = 1, int PageSize = 20)
+/// <summary>A validated page of a list. Pages start at 1.</summary>
+public sealed record PageRequest
 {
-    /// <summary>Largest allowed page size.</summary>
+    /// <summary>Largest page size a client may ask for.</summary>
     public const int MaxPageSize = 100;
 
-    /// <summary>Number of items to skip.</summary>
-    public int Skip => (Math.Max(Page, 1) - 1) * Math.Clamp(PageSize, 1, MaxPageSize);
+    private const int DefaultPageSize = 20;
 
-    /// <summary>Page size clamped to the allowed range.</summary>
-    public int Take => Math.Clamp(PageSize, 1, MaxPageSize);
+    // Keeps Skip inside an int.
+    private const int MaxPage = int.MaxValue / MaxPageSize;
+
+    private PageRequest(int page, int pageSize) => (Page, PageSize) = (page, pageSize);
+
+    /// <summary>1-based page number.</summary>
+    public int Page { get; }
+
+    /// <summary>Items per page.</summary>
+    public int PageSize { get; }
+
+    /// <summary>Rows before this page.</summary>
+    public int Skip => (Page - 1) * PageSize;
+
+    /// <summary>Validates client input, applying the defaults for missing values.</summary>
+    public static Result<PageRequest> Create(int? page, int? pageSize)
+    {
+        var request = new PageRequest(page ?? 1, pageSize ?? DefaultPageSize);
+        var errors = new Dictionary<string, string[]>();
+        if (request.Page is < 1 or > MaxPage)
+        {
+            errors["page"] = [$"page must be between 1 and {MaxPage}."];
+        }
+
+        if (request.PageSize is < 1 or > MaxPageSize)
+        {
+            errors["pageSize"] = [$"pageSize must be between 1 and {MaxPageSize}."];
+        }
+
+        return errors.Count == 0 ? request : Error.Validation(errors);
+    }
 }

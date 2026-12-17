@@ -17,8 +17,8 @@ internal static class SiteRateLimiting
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             o.AddPolicy(Policy, context =>
             {
-                // Only well-formed site IDs get their own partition, so random header values cannot create
-                // unbounded partitions; malformed ones share one tight bucket (the services reject them anyway).
+                // The header is not authenticated here, so this is fairness between real sites, not protection from an
+                // attacker, who can send a new GUID each time (idle partitions are dropped). Malformed IDs share one bucket.
                 var header = context.Request.Headers[SiteIdHeader].ToString();
                 return Guid.TryParse(header, out var siteId)
                     ? RateLimitPartition.GetTokenBucketLimiter(siteId.ToString(), _ => Bucket(options.PermitsPerSecond, options.Burst))

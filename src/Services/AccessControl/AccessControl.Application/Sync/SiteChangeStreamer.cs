@@ -6,9 +6,9 @@ namespace AccessHub.AccessControl.Application.Sync;
 
 /// <summary>
 /// Serves <c>StreamChanges</c>: sends every change after the client's sequence, in order and with no gaps, then keeps
-/// sending new changes as the poller hands them over, with a heartbeat when idle.
-/// It subscribes to the in-process feed <em>before</em> reading the backlog, so a change committed in between is
-/// either in the backlog or in the feed; duplicates are skipped and any hole is filled from the log.
+/// sending new ones as they commit, with a heartbeat when idle. Every change is read from the log; the in-process feed
+/// only says when to look. It subscribes <em>before</em> reading the backlog, so a change committed in between is either
+/// in the backlog or announced afterwards.
 /// </summary>
 public sealed class SiteChangeStreamer(
     ISiteChangeLog changeLog,
@@ -33,44 +33,34 @@ public sealed class SiteChangeStreamer(
             return SyncErrors.SequenceUnavailable(fromSequence, position.PrunedThroughSequence, position.LastSequence);
         }
 
-        using var subscription = feed.Subscribe(siteId, fromSequence);
+        using var subscription = feed.Subscribe(siteId);
         metrics.StreamOpened(siteId);
-        await status.StreamOpenedAsync(siteId, cancellationToken);
         try
         {
+            await status.StreamOpenedAsync(siteId, cancellationToken);
+
             // Asking for changes after N proves the site holds N (for example, straight after a snapshot).
             await status.DeliveredAsync(siteId, fromSequence, cancellationToken);
-
-            var last = await SendFromLogAsync(siteId, fromSequence, long.MaxValue, write, cancellationToken);
-            if (last is null)
-            {
-                return SequenceGone(fromSequence);
-            }
-
-            var lastSent = last.Value;
+            var lastSent = fromSequence;
+            var latest = position.LastSequence;
             var nextHeartbeat = clock.GetUtcNow() + _options.HeartbeatInterval;
-            while (!cancellationToken.IsCancellationRequested)
+            while (true)
             {
-                var wait = nextHeartbeat - clock.GetUtcNow();
-                if (wait > TimeSpan.Zero && await WaitForChangesAsync(subscription, wait, cancellationToken))
+                if (latest > lastSent)
                 {
-                    var before = lastSent;
-                    while (subscription.Changes.TryRead(out var change))
+                    var sent = await SendFromLogAsync(siteId, lastSent, write, cancellationToken);
+                    if (sent < latest)
                     {
-                        var sent = await SendLiveAsync(siteId, lastSent, change, write, cancellationToken);
-                        if (sent is null)
-                        {
-                            return SequenceGone(lastSent);
-                        }
-
-                        lastSent = sent.Value;
+                        // The log was pruned past what this client still needs.
+                        return SyncErrors.SequenceUnavailable(sent, latest, latest);
                     }
 
-                    if (lastSent != before)
-                    {
-                        await status.DeliveredAsync(siteId, lastSent, cancellationToken);
-                    }
+                    lastSent = sent;
+                }
 
+                if (await WaitForAnnouncementAsync(subscription, nextHeartbeat - clock.GetUtcNow(), cancellationToken) is { } announced)
+                {
+                    latest = announced;
                     continue;
                 }
 
@@ -78,8 +68,6 @@ public sealed class SiteChangeStreamer(
                 await status.HeartbeatAsync(siteId, cancellationToken);
                 nextHeartbeat = clock.GetUtcNow() + _options.HeartbeatInterval;
             }
-
-            return Result.Success();
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -93,75 +81,51 @@ public sealed class SiteChangeStreamer(
         }
     }
 
-    private static Result SequenceGone(long sequence) => SyncErrors.SequenceUnavailable(sequence, sequence, sequence);
-
-    private async Task<bool> WaitForChangesAsync(ISiteChangeSubscription subscription, TimeSpan wait, CancellationToken cancellationToken)
+    /// <returns>The latest sequence announced, or null when the wait ran out.</returns>
+    private async Task<long?> WaitForAnnouncementAsync(ISiteChangeSubscription subscription, TimeSpan wait, CancellationToken cancellationToken)
     {
+        if (wait <= TimeSpan.Zero)
+        {
+            return null;
+        }
+
         using var timeout = new CancellationTokenSource(wait, clock);
         using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, timeout.Token);
         try
         {
-            return await subscription.Changes.WaitToReadAsync(linked.Token);
+            return await subscription.LatestSequence.ReadAsync(linked.Token);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return false;
+            return null;
         }
     }
 
-    /// <returns>The new last-sent sequence, or null if the log no longer holds a change the client needs.</returns>
-    private async Task<long?> SendLiveAsync(Guid siteId, long lastSent, SiteChangeRecord change, Func<SiteStreamItem, CancellationToken, Task> write, CancellationToken cancellationToken)
-    {
-        if (change.Sequence <= lastSent)
-        {
-            return lastSent;
-        }
-
-        if (change.Sequence > lastSent + 1)
-        {
-            var filled = await SendFromLogAsync(siteId, lastSent, change.Sequence - 1, write, cancellationToken);
-            if (filled != change.Sequence - 1)
-            {
-                return null;
-            }
-        }
-
-        await SendAsync(change, write, cancellationToken);
-        return change.Sequence;
-    }
-
-    /// <returns>The last sequence sent, or null if the log has a hole (pruned) right after <paramref name="after"/>.</returns>
-    private async Task<long?> SendFromLogAsync(Guid siteId, long after, long upTo, Func<SiteStreamItem, CancellationToken, Task> write, CancellationToken cancellationToken)
+    /// <returns>The last sequence sent: the end of the log, or the last one before a hole.</returns>
+    private async Task<long> SendFromLogAsync(Guid siteId, long after, Func<SiteStreamItem, CancellationToken, Task> write, CancellationToken cancellationToken)
     {
         var last = after;
-        while (last < upTo)
+        while (true)
         {
             var batch = await changeLog.ReadChangesAsync(siteId, last, _options.ReadBatchSize, cancellationToken);
-            if (batch.Count == 0)
-            {
-                break;
-            }
-
             foreach (var change in batch)
             {
-                if (change.Sequence > upTo)
-                {
-                    return last;
-                }
-
                 if (change.Sequence != last + 1)
                 {
-                    return null;
+                    return last;
                 }
 
                 await SendAsync(change, write, cancellationToken);
                 last = change.Sequence;
             }
 
+            if (batch.Count == 0)
+            {
+                return last;
+            }
+
             await status.DeliveredAsync(siteId, last, cancellationToken);
         }
-
-        return last;
     }
 
     private async Task SendAsync(SiteChangeRecord change, Func<SiteStreamItem, CancellationToken, Task> write, CancellationToken cancellationToken)
